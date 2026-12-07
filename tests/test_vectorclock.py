@@ -14,9 +14,10 @@ class TestVectorClock(unittest.TestCase):
         self.assertFalse(vca1 < vca1)
         # self.assertTrue(vca1 <= vca1)
 
-        # None comparison
-        with self.assertRaises(AttributeError):
-            self.assertEqual(vca1, None)
+        # A clock is never equal to something that is not a clock
+        self.assertNotEqual(vca1, None)
+        self.assertNotEqual(vca1, "x")
+        self.assertIn(vca1, [None, vca1])
 
         # Compare to greater clock
         vca2 = VectorClock({"A": 2})
@@ -66,6 +67,20 @@ class TestVectorClock(unittest.TestCase):
         vc2 = VectorClock({"client": 2, "server": 1})
         self.assertEqual(0, vc1.compare(vc2, False))
         self.assertEqual(-1, vc1.compare(vc2, True))
+
+    def test_compare_tiebreak_returns_sign(self):
+        """Tiebreaking on max clock returns -1 or 1, however far apart."""
+        vc1 = VectorClock({"client": 1, "server": 2})
+        vc2 = VectorClock({"client": 9, "server": 1})
+        self.assertEqual(-1, vc1.compare(vc2, True))
+        self.assertEqual(1, vc2.compare(vc1, True))
+
+    def test_compare_tiebreak_empty_with_negative(self):
+        """An empty clock reads as zero in every process, max included."""
+        ve = VectorClock({})
+        vmixed = VectorClock({"A": 1, "B": -1})
+        self.assertEqual(-1, ve.compare(vmixed, True))
+        self.assertEqual(1, vmixed.compare(ve, True))
 
     def test_setgetclock(self):
         vca1 = VectorClock({})

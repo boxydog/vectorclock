@@ -1,6 +1,6 @@
 import json
 from json import JSONDecodeError
-from typing import Dict, Optional, Union
+from typing import Dict, Optional
 
 
 class VectorClock:
@@ -33,10 +33,10 @@ class VectorClock:
             raise ValueError(f"Can't go backwards from {old} to {value}")
         self.clocks[clock] = value
 
-    def get_clock(self, clock: str, default: Optional[int] = None) -> int:
+    def get_clock(self, clock: str, default: Optional[int] = None) -> Optional[int]:
         return self.clocks.get(clock, default)
 
-    def compare(self, other: "VectorClock", tiebreak: bool) -> Union[int, None]:
+    def compare(self, other: "VectorClock", tiebreak: bool) -> int:
         """Compare two clocks.
 
         :param other:  Vector clock to compare to.
@@ -94,18 +94,18 @@ class VectorClock:
 
         return 0
 
-    def _compare_tiebreak(self, other):
+    def _compare_tiebreak(self, other: "VectorClock") -> int:
         """Tiebreak two clocks even if they are not ordered."""
 
         # First, tiebreak by picking the highest clock value (to try to lean
-        # towards more recency)
-        vals1 = self.clocks.values()
-        max_clock1 = max(vals1) if vals1 else None
-        vals2 = other.clocks.values()
-        max_clock2 = max(vals2) if vals2 else None
-        if max_clock1 != max_clock2:
-            # < is -1, > is 1
-            return max_clock1 - max_clock2
+        # towards more recency).  A process missing from a clock counts as 0,
+        # so an empty clock's max is 0.
+        max_clock1 = max(self.clocks.values(), default=0)
+        max_clock2 = max(other.clocks.values(), default=0)
+        if max_clock1 < max_clock2:
+            return -1
+        if max_clock1 > max_clock2:
+            return 1
 
         # Still tied.  Tiebreak by json dict.
         sc_str = str(self)
@@ -121,10 +121,18 @@ class VectorClock:
     # So, unordered is not <, >, or ==.
     # We will implement == and !=, but not <= or >=, as that is confusing.
 
-    def __eq__(self, other: "VectorClock") -> bool:
+    # A clock changes through set_clock, so that it cannot be a dict key or
+    # set member whose hash goes stale.
+    __hash__ = None
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, VectorClock):
+            return NotImplemented
         return self.compare(other, True) == 0
 
-    def __ne__(self, other: "VectorClock") -> bool:
+    def __ne__(self, other: object) -> bool:
+        if not isinstance(other, VectorClock):
+            return NotImplemented
         return self.compare(other, True) != 0
 
     def __lt__(self, other: "VectorClock") -> bool:

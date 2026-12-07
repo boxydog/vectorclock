@@ -1,5 +1,7 @@
 import json
+from collections.abc import Mapping
 from json import JSONDecodeError
+from types import MappingProxyType
 
 
 class VectorClock:
@@ -19,18 +21,28 @@ class VectorClock:
     client asks for.  Our processes can set the counter to their own clock,
     hence allow us to resolve conflicts (unordered changes) by leaning towards
     later (more recent) object versions.
+
+    A clock is immutable and hashable, so that it can be a set member or dict
+    key.  Every count is at least 1: a process with no events is left out, so
+    that each clock has exactly one spelling.
     """
 
-    def __init__(self, counts: dict[str, int]) -> None:
-        """clocks is a dict mapping clock -> value (numeric value)."""
-        self.clocks = counts.copy()
+    def __init__(self, counts: Mapping[str, int]) -> None:
+        """counts maps each process to its count."""
+        for clock, value in counts.items():
+            # bool is a subclass of int, but True is not a count
+            if not isinstance(value, int) or isinstance(value, bool):
+                raise TypeError(f"Count for {clock!r} must be an int, not {value!r}")
+            if value < 1:
+                raise ValueError(f"Count for {clock!r} must be at least 1, not {value}")
+        self.clocks: Mapping[str, int] = MappingProxyType(dict(counts))
 
-    def set_clock(self, clock: str, value: int) -> None:
-        # assert increasing only
-        old = self.clocks.get(clock, None)
-        if not (old is None or old <= value):
+    def with_clock(self, clock: str, value: int) -> "VectorClock":
+        """A copy of this clock with one process's count moved forward."""
+        old = self.clocks.get(clock)
+        if old is not None and value < old:
             raise ValueError(f"Can't go backwards from {old} to {value}")
-        self.clocks[clock] = value
+        return VectorClock({**self.clocks, clock: value})
 
     def get_clock(self, clock: str, default: int | None = None) -> int | None:
         return self.clocks.get(clock, default)
@@ -120,19 +132,13 @@ class VectorClock:
     # So, unordered is not <, >, or ==.
     # We will implement == and !=, but not <= or >=, as that is confusing.
 
-    # A clock changes through set_clock, so that it cannot be a dict key or
-    # set member whose hash goes stale.
-    __hash__ = None
-
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, VectorClock):
             return NotImplemented
         return self.compare(other, True) == 0
 
-    def __ne__(self, other: object) -> bool:
-        if not isinstance(other, VectorClock):
-            return NotImplemented
-        return self.compare(other, True) != 0
+    def __hash__(self) -> int:
+        return hash(frozenset(self.clocks.items()))
 
     def __lt__(self, other: object) -> bool:
         if not isinstance(other, VectorClock):
@@ -152,7 +158,7 @@ class VectorClock:
 
     def __str__(self) -> str:
         return json.dumps(
-            self.clocks,
+            dict(self.clocks),
             # Sorting is not needed, but let's be easy on the eyes
             sort_keys=True,
             # No whitespace: https://stackoverflow.com/a/16311587
@@ -160,7 +166,7 @@ class VectorClock:
         )
 
     def __repr__(self) -> str:
-        return f"VectorClock({self.clocks})"
+        return f"VectorClock({dict(self.clocks)})"
 
     @staticmethod
     def from_string(string: str) -> "VectorClock":

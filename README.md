@@ -49,6 +49,13 @@ False
 # If tie-breaking is on, we pick an order (deterministically)
 >>> print(vca1.compare(vcb, tiebreak=True))
 -1
+
+# Clocks are immutable: with_clock returns a new one
+>>> print(vca1.with_clock("B", 3))
+{"A":1,"B":3}
+# and hashable, so they can be set members or dict keys
+>>> print(len({vca1, VectorClock({"A": 1})}))
+1
 ```
 
 The rest of this README is for vectorclock developers.

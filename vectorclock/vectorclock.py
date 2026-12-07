@@ -1,6 +1,5 @@
 import json
 from json import JSONDecodeError
-from typing import Dict, Optional
 
 
 class VectorClock:
@@ -22,7 +21,7 @@ class VectorClock:
     later (more recent) object versions.
     """
 
-    def __init__(self, counts: Dict[str, int]) -> None:
+    def __init__(self, counts: dict[str, int]) -> None:
         """clocks is a dict mapping clock -> value (numeric value)."""
         self.clocks = counts.copy()
 
@@ -33,7 +32,7 @@ class VectorClock:
             raise ValueError(f"Can't go backwards from {old} to {value}")
         self.clocks[clock] = value
 
-    def get_clock(self, clock: str, default: Optional[int] = None) -> Optional[int]:
+    def get_clock(self, clock: str, default: int | None = None) -> int | None:
         return self.clocks.get(clock, default)
 
     def compare(self, other: "VectorClock", tiebreak: bool) -> int:
@@ -135,13 +134,17 @@ class VectorClock:
             return NotImplemented
         return self.compare(other, True) != 0
 
-    def __lt__(self, other: "VectorClock") -> bool:
+    def __lt__(self, other: object) -> bool:
+        if not isinstance(other, VectorClock):
+            return NotImplemented
         return self.compare(other, False) < 0
 
     # def __le__(self, other: "VectorClock") -> bool:
     #     return self.compare(other) != 1
 
-    def __gt__(self, other: "VectorClock") -> bool:
+    def __gt__(self, other: object) -> bool:
+        if not isinstance(other, VectorClock):
+            return NotImplemented
         return self.compare(other, False) > 0
 
     # def __ge__(self, other: "VectorClock") -> bool:

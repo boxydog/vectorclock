@@ -18,6 +18,11 @@ class TestVectorClock(unittest.TestCase):
         self.assertNotEqual(vca1, None)
         self.assertNotEqual(vca1, "x")
         self.assertIn(vca1, [None, vca1])
+        # but ordering against something that is not a clock is an error
+        with self.assertRaises(TypeError):
+            _ = vca1 < None
+        with self.assertRaises(TypeError):
+            _ = vca1 > None
 
         # Compare to greater clock
         vca2 = VectorClock({"A": 2})

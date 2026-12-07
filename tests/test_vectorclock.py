@@ -1,7 +1,7 @@
 import unittest
 from typing import cast
 
-from vectorclock.vectorclock import VectorClock
+from vectorclock import VectorClock
 
 
 class TestVectorClock(unittest.TestCase):

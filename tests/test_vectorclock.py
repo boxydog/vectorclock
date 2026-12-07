@@ -1,6 +1,7 @@
 import unittest
+from typing import cast
 
-from vectorclock.vectorclock import VectorClock
+from vectorclock import VectorClock
 
 
 class TestVectorClock(unittest.TestCase):
@@ -14,9 +15,15 @@ class TestVectorClock(unittest.TestCase):
         self.assertFalse(vca1 < vca1)
         # self.assertTrue(vca1 <= vca1)
 
-        # None comparison
-        with self.assertRaises(AttributeError):
-            self.assertEqual(vca1, None)
+        # A clock is never equal to something that is not a clock
+        self.assertNotEqual(vca1, None)
+        self.assertNotEqual(vca1, "x")
+        self.assertIn(vca1, [None, vca1])
+        # but ordering against something that is not a clock is an error
+        with self.assertRaises(TypeError):
+            _ = vca1 < None
+        with self.assertRaises(TypeError):
+            _ = vca1 > None
 
         # Compare to greater clock
         vca2 = VectorClock({"A": 2})
@@ -67,24 +74,55 @@ class TestVectorClock(unittest.TestCase):
         self.assertEqual(0, vc1.compare(vc2, False))
         self.assertEqual(-1, vc1.compare(vc2, True))
 
-    def test_setgetclock(self):
-        vca1 = VectorClock({})
-        vca1.set_clock("A", 1)
-        self.assertEqual(1, vca1.clocks["A"])
+    def test_compare_tiebreak_returns_sign(self):
+        """Tiebreaking on max clock returns -1 or 1, however far apart."""
+        vc1 = VectorClock({"client": 1, "server": 2})
+        vc2 = VectorClock({"client": 9, "server": 1})
+        self.assertEqual(-1, vc1.compare(vc2, True))
+        self.assertEqual(1, vc2.compare(vc1, True))
+
+    def test_counts_at_least_one(self):
+        for bad in (0, -1):
+            with self.assertRaises(ValueError):
+                VectorClock({"A": bad})
+            with self.assertRaises(ValueError):
+                VectorClock({}).with_clock("A", bad)
+        for bad in ("1", 1.5, True):
+            with self.assertRaises(TypeError):
+                VectorClock(cast("dict", {"A": bad}))
+        with self.assertRaises(ValueError):
+            VectorClock.from_string('{"A":0}')
+
+    def test_with_clock_get_clock(self):
+        vca0 = VectorClock({})
+        vca1 = vca0.with_clock("A", 1)
         self.assertEqual(1, vca1.get_clock("A"))
         self.assertIsNone(vca1.get_clock("nope"))
-
-        vca2 = VectorClock({})
-        vca2.set_clock("A", 1)
-        self.assertEqual(1, vca2.clocks["A"])
-        self.assertEqual(vca1, vca2)
+        # the original is unchanged
+        self.assertIsNone(vca0.get_clock("A"))
+        self.assertEqual(vca1, VectorClock({}).with_clock("A", 1))
 
         # can go forwards
-        vca1.set_clock("A", 2)
-        self.assertEqual(2, vca1.get_clock("A"))
+        self.assertEqual(2, vca1.with_clock("A", 2).get_clock("A"))
         # can't go backwards
         with self.assertRaises(ValueError):
-            vca1.set_clock("A", 1)
+            vca1.with_clock("A", 2).with_clock("A", 1)
+
+    def test_immutable(self):
+        counts = {"A": 1}
+        vc = VectorClock(counts)
+        counts["A"] = 2
+        self.assertEqual(1, vc.get_clock("A"))
+        with self.assertRaises(TypeError):
+            cast("dict", vc.clocks)["A"] = 2
+
+    def test_hashable(self):
+        vc1 = VectorClock({"A": 1, "B": 2})
+        vc1_again = VectorClock.from_string('{"B":2,"A":1}')
+        self.assertEqual(hash(vc1), hash(vc1_again))
+        self.assertEqual({vc1}, {vc1, vc1_again})
+        self.assertEqual("doc", {vc1: "doc"}[vc1_again])
+        self.assertNotIn(VectorClock({"A": 2, "B": 2}), {vc1})
 
     def test_empty_vectorclock(self):
         # empty is < any set clock

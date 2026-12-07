@@ -1,6 +1,7 @@
 import json
+from collections.abc import Mapping
 from json import JSONDecodeError
-from typing import Dict, Optional, Union
+from types import MappingProxyType
 
 
 class VectorClock:
@@ -20,23 +21,33 @@ class VectorClock:
     client asks for.  Our processes can set the counter to their own clock,
     hence allow us to resolve conflicts (unordered changes) by leaning towards
     later (more recent) object versions.
+
+    A clock is immutable and hashable, so that it can be a set member or dict
+    key.  Every count is at least 1: a process with no events is left out, so
+    that each clock has exactly one spelling.
     """
 
-    def __init__(self, counts: Dict[str, int]) -> None:
-        """clocks is a dict mapping clock -> value (numeric value)."""
-        self.clocks = counts.copy()
+    def __init__(self, counts: Mapping[str, int]) -> None:
+        """counts maps each process to its count."""
+        for clock, value in counts.items():
+            # bool is a subclass of int, but True is not a count
+            if not isinstance(value, int) or isinstance(value, bool):
+                raise TypeError(f"Count for {clock!r} must be an int, not {value!r}")
+            if value < 1:
+                raise ValueError(f"Count for {clock!r} must be at least 1, not {value}")
+        self.clocks: Mapping[str, int] = MappingProxyType(dict(counts))
 
-    def set_clock(self, clock: str, value: int) -> None:
-        # assert increasing only
-        old = self.clocks.get(clock, None)
-        if not (old is None or old <= value):
+    def with_clock(self, clock: str, value: int) -> "VectorClock":
+        """A copy of this clock with one process's count moved forward."""
+        old = self.clocks.get(clock)
+        if old is not None and value < old:
             raise ValueError(f"Can't go backwards from {old} to {value}")
-        self.clocks[clock] = value
+        return VectorClock({**self.clocks, clock: value})
 
-    def get_clock(self, clock: str, default: Optional[int] = None) -> int:
+    def get_clock(self, clock: str, default: int | None = None) -> int | None:
         return self.clocks.get(clock, default)
 
-    def compare(self, other: "VectorClock", tiebreak: bool) -> Union[int, None]:
+    def compare(self, other: "VectorClock", tiebreak: bool) -> int:
         """Compare two clocks.
 
         :param other:  Vector clock to compare to.
@@ -94,18 +105,18 @@ class VectorClock:
 
         return 0
 
-    def _compare_tiebreak(self, other):
+    def _compare_tiebreak(self, other: "VectorClock") -> int:
         """Tiebreak two clocks even if they are not ordered."""
 
         # First, tiebreak by picking the highest clock value (to try to lean
-        # towards more recency)
-        vals1 = self.clocks.values()
-        max_clock1 = max(vals1) if vals1 else None
-        vals2 = other.clocks.values()
-        max_clock2 = max(vals2) if vals2 else None
-        if max_clock1 != max_clock2:
-            # < is -1, > is 1
-            return max_clock1 - max_clock2
+        # towards more recency).  A process missing from a clock counts as 0,
+        # so an empty clock's max is 0.
+        max_clock1 = max(self.clocks.values(), default=0)
+        max_clock2 = max(other.clocks.values(), default=0)
+        if max_clock1 < max_clock2:
+            return -1
+        if max_clock1 > max_clock2:
+            return 1
 
         # Still tied.  Tiebreak by json dict.
         sc_str = str(self)
@@ -121,19 +132,25 @@ class VectorClock:
     # So, unordered is not <, >, or ==.
     # We will implement == and !=, but not <= or >=, as that is confusing.
 
-    def __eq__(self, other: "VectorClock") -> bool:
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, VectorClock):
+            return NotImplemented
         return self.compare(other, True) == 0
 
-    def __ne__(self, other: "VectorClock") -> bool:
-        return self.compare(other, True) != 0
+    def __hash__(self) -> int:
+        return hash(frozenset(self.clocks.items()))
 
-    def __lt__(self, other: "VectorClock") -> bool:
+    def __lt__(self, other: object) -> bool:
+        if not isinstance(other, VectorClock):
+            return NotImplemented
         return self.compare(other, False) < 0
 
     # def __le__(self, other: "VectorClock") -> bool:
     #     return self.compare(other) != 1
 
-    def __gt__(self, other: "VectorClock") -> bool:
+    def __gt__(self, other: object) -> bool:
+        if not isinstance(other, VectorClock):
+            return NotImplemented
         return self.compare(other, False) > 0
 
     # def __ge__(self, other: "VectorClock") -> bool:
@@ -141,7 +158,7 @@ class VectorClock:
 
     def __str__(self) -> str:
         return json.dumps(
-            self.clocks,
+            dict(self.clocks),
             # Sorting is not needed, but let's be easy on the eyes
             sort_keys=True,
             # No whitespace: https://stackoverflow.com/a/16311587
@@ -149,7 +166,7 @@ class VectorClock:
         )
 
     def __repr__(self) -> str:
-        return f"VectorClock({self.clocks})"
+        return f"VectorClock({dict(self.clocks)})"
 
     @staticmethod
     def from_string(string: str) -> "VectorClock":
